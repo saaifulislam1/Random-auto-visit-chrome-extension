@@ -59,11 +59,23 @@ async function scheduleNextVisit() {
     // Pick a random URL
     const nextVisitUrl = urls[Math.floor(Math.random() * urls.length)];
 
-    // Calculate random time: 1 to 3 minutes
-    const minTime = 1;
-    const maxTime = 3;
-    const randomDelayInMinutes = Math.random() * (maxTime - minTime) + minTime;
+    // ===============================================
+    // NEW CHAOTIC TIME ALGORITHM
+    // ===============================================
+    // Most visits will be 1-3 minutes, with occasional
+    // random spikes up to 15 minutes.
+    const minTime = 1; // 1 minute
+    const maxTime = 15; // 15 minutes
+
+    // Use Math.pow to skew the random number.
+    // A power of 2 or 3 makes it *much* more likely to get
+    // a low number (e.g., 0.1) than a high one (e.g., 0.9).
+    // This creates a "burst" pattern (mostly short delays, rare long ones).
+    const skewedRandom = Math.pow(Math.random(), 3);
+
+    const randomDelayInMinutes = minTime + skewedRandom * (maxTime - minTime);
     const nextVisitTime = Date.now() + randomDelayInMinutes * 60000;
+    // ===============================================
 
     // Create the alarm
     chrome.alarms.create(ALARM_NAME, { delayInMinutes: randomDelayInMinutes });
@@ -88,41 +100,55 @@ async function scheduleNextVisit() {
 
 async function executeVisit() {
   try {
-    const { nextVisitUrl, status } = await chrome.storage.local.get([
-      "nextVisitUrl",
-      "status",
-    ]);
+    // ===============================================
+    // NEW CHAOTIC "GO/NO-GO" DECISION
+    // ===============================================
+    // There's only a 75% chance we'll *actually* visit.
+    // 25% of the time, we "get distracted" and skip.
+    const visitProbability = 0.75;
 
-    if (status !== "running" || !nextVisitUrl) {
-      console.log("Alarm fired but not running or no URL.");
-      await scheduleNextVisit(); // Reschedule
-      return;
+    if (Math.random() < visitProbability) {
+      // --- We decided to VISIT ---
+      const { nextVisitUrl, status } = await chrome.storage.local.get([
+        "nextVisitUrl",
+        "status",
+      ]);
+
+      if (status !== "running" || !nextVisitUrl) {
+        console.log("Alarm fired but not running or no URL.");
+      } else {
+        console.log(`Executing visit to: ${nextVisitUrl}`);
+
+        // Create the tab (in the background)
+        chrome.tabs.create({ url: nextVisitUrl, active: false }, (tab) => {
+          // After tab is created, inject the content script
+          chrome.scripting.executeScript(
+            {
+              target: { tabId: tab.id },
+              files: ["content.js"],
+            },
+            () => {
+              if (chrome.runtime.lastError) {
+                console.error(
+                  "Error injecting script:",
+                  chrome.runtime.lastError.message
+                );
+              } else {
+                console.log("Injected content script.");
+              }
+            }
+          );
+        });
+      }
+    } else {
+      // --- We decided to SKIP ---
+      console.log("Chaos Mode: Decided to SKIP this cycle.");
     }
 
-    console.log(`Executing visit to: ${nextVisitUrl}`);
+    // ===============================================
 
-    // Create the tab (in the background)
-    chrome.tabs.create({ url: nextVisitUrl, active: false }, (tab) => {
-      // After tab is created, inject the content script
-      chrome.scripting.executeScript(
-        {
-          target: { tabId: tab.id },
-          files: ["content.js"],
-        },
-        () => {
-          if (chrome.runtime.lastError) {
-            console.error(
-              "Error injecting script:",
-              chrome.runtime.lastError.message
-            );
-          } else {
-            console.log("Injected content script.");
-          }
-        }
-      );
-    });
-
-    // Schedule the *next* visit to continue the loop
+    // REGARDLESS of visit or skip, schedule the next alarm
+    // to continue the loop.
     await scheduleNextVisit();
   } catch (error) {
     console.error("Error executing visit:", error);
