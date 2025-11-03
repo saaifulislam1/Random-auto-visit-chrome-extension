@@ -1,0 +1,19 @@
+{
+  "manifest_version": 3,
+  "name": "Fiverr Task Runner",
+  "version": "1.0",
+  "description": "Cycles through a list of URLs at random intervals.",
+  "permissions": ["storage", "tabs", "alarms"],
+  "action": {
+    "default_popup": "popup.html"
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": ["*://*.fiverr.com/*"],
+      "js": ["content.js"]
+    }
+  ]
+}

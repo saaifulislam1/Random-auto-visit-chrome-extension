@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <style>
+      body {
+        width: 350px;
+        padding: 15px;
+        font-family: Arial, sans-serif;
+      }
+      textarea {
+        width: 95%;
+        height: 150px;
+        margin-bottom: 10px;
+      }
+      button {
+        padding: 8px 12px;
+        margin-right: 5px;
+      }
+      #startButton {
+        background-color: #4caf50;
+        color: white;
+        border: none;
+      }
+      #stopButton {
+        background-color: #f44336;
+        color: white;
+        border: none;
+      }
+      #status {
+        margin-top: 15px;
+        font-weight: bold;
+      }
+    </style>
+  </head>
+  <body>
+    <h3>Activity Manager</h3>
+    <p>Paste URLs (separated by new line, comma, or space):</p>
+
+    <textarea
+      id="urlList"
+      placeholder="https://www.fiverr.com/my-gig
+https://www.fiverr.com/another-gig,
+https://www.fiverr.com/inbox"
+    ></textarea>
+
+    <button id="startButton">Start</button>
+    <button id="stopButton">Stop</button>
+
+    <p id="status">Status: Stopped</p>
+
+    <script src="popup.js"></script>
+  </body>
+</html>
