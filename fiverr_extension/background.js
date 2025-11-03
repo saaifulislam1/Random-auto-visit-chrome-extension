@@ -1,139 +1,151 @@
-// ==== HUMAN-LIKE SMART AUTO VISITOR ====
+// background.js (Service Worker)
 
-// Returns a "human-like" random interval (in minutes)
-function getSmarterInterval() {
-  const chance = Math.random();
+const ALARM_NAME = "visitAlarm";
 
-  if (chance < 0.6) {
-    // 60% chance of a short interval
-    return 3 + Math.random() * 5; // 3–8 min
-  } else if (chance < 0.9) {
-    // 30% chance of a medium interval
-    return 8 + Math.random() * 6; // 8–14 min
-  } else {
-    // 10% chance of a longer break (as if distracted)
-    return 14 + Math.random() * 8; // 14–22 min
-  }
-}
-
-// Simple in-memory visit history (not persisted)
-let visitHistory = {};
-
-// Smart URL picker – avoids revisiting the same page too soon
-async function pickUrlSmartly(urls) {
-  const now = Date.now();
-  const oneHour = 60 * 60 * 1000;
-
-  // Filter URLs not visited in the last hour
-  const safeUrls = urls.filter(
-    (url) => !visitHistory[url] || now - visitHistory[url] > oneHour
-  );
-
-  const chosen =
-    safeUrls.length > 0
-      ? safeUrls[Math.floor(Math.random() * safeUrls.length)]
-      : urls[Math.floor(Math.random() * urls.length)];
-
-  visitHistory[chosen] = now;
-  return chosen;
-}
-
-// Simulate human behavior inside the page (scrolls, waits, etc.)
-function simulateHumanBehavior() {
-  const randomDelay = (min, max) =>
-    new Promise((r) => setTimeout(r, Math.random() * (max - min) + min));
-
-  const randomScroll = () => {
-    const scrollAmount = Math.random() * document.body.scrollHeight * 0.8;
-    window.scrollTo({ top: scrollAmount, behavior: "smooth" });
-  };
-
-  (async () => {
-    // Wait a few seconds before doing anything
-    await randomDelay(2000, 7000);
-    randomScroll();
-
-    // Maybe scroll again or pause longer
-    if (Math.random() > 0.5) {
-      await randomDelay(4000, 9000);
-      randomScroll();
-    }
-
-    // Maybe hover or move randomly
-    if (Math.random() > 0.7) {
-      const evt = new MouseEvent("mousemove", {
-        clientX: Math.random() * window.innerWidth,
-        clientY: Math.random() * window.innerHeight,
-      });
-      document.dispatchEvent(evt);
-    }
-  })();
-}
-
-// Main task: visit a random page
-async function visitRandomPage() {
-  const data = await chrome.storage.local.get(["urls", "isRunning"]);
-
-  if (!data.isRunning || !data.urls || data.urls.length === 0) {
-    console.log("Stopping: Not running or no URLs.");
-    await chrome.alarms.clear("visitPage");
-    await chrome.storage.local.set({ nextVisit: null });
-    return;
-  }
-
-  // Pick a random URL smartly
-  const randomUrl = await pickUrlSmartly(data.urls);
-
-  // Reuse existing Fiverr tab or open a new one
-  let [tab] = await chrome.tabs.query({ url: "*://*.fiverr.com/*" });
-
-  if (tab) {
-    chrome.tabs.update(tab.id, { url: randomUrl, active: false });
-  } else {
-    tab = await chrome.tabs.create({ url: randomUrl, active: false });
-  }
-
-  // Inject human-like scrolling/interaction after page loads
-  chrome.scripting.executeScript({
-    target: { tabId: tab.id },
-    func: simulateHumanBehavior,
-  });
-
-  // Schedule next visit
-  const delayInMinutes = getSmarterInterval();
-  const nextVisitTime = Date.now() + delayInMinutes * 60000;
-
-  chrome.alarms.create("visitPage", { when: nextVisitTime });
-  await chrome.storage.local.set({ nextVisit: nextVisitTime });
-
-  console.log(
-    `Visited: ${randomUrl}\nNext visit in ${delayInMinutes.toFixed(1)} min.`
-  );
-}
-
-// Handle messages from popup (Start / Stop)
-chrome.runtime.onMessage.addListener((message) => {
-  if (message.command === "start") {
-    console.log("Starting service...");
-    chrome.storage.local.set({ isRunning: true });
-    chrome.alarms.create("visitPage", { delayInMinutes: 0.1 }); // start soon
-  } else if (message.command === "stop") {
-    console.log("Stopping service...");
-    chrome.storage.local.set({ isRunning: false, nextVisit: null });
-    chrome.alarms.clear("visitPage");
+// Listen for messages from the popup
+chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
+  if (request.command === "start") {
+    startCycle(sendResponse);
+    return true; // Indicates asynchronous response
+  } else if (request.command === "stop") {
+    stopCycle(sendResponse);
+    return true; // Indicates asynchronous response
   }
 });
 
-// Triggered when an alarm fires
+async function startCycle(sendResponse) {
+  console.log("Starting cycle...");
+  await chrome.storage.local.set({ status: "running" });
+  const details = await scheduleNextVisit();
+  sendResponse({
+    status: "running",
+    nextVisitTime: details ? details.nextVisitTime : null,
+    nextVisitUrl: details ? details.nextVisitUrl : null,
+  });
+}
+
+async function stopCycle(sendResponse) {
+  console.log("Stopping cycle...");
+  await chrome.alarms.clear(ALARM_NAME);
+  await chrome.storage.local.set({
+    status: "stopped",
+    nextVisitTime: null,
+    nextVisitUrl: null,
+  });
+  // Send status update to popup if it's open
+  updatePopupStatus("stopped", null, null);
+  if (sendResponse) {
+    sendResponse({ status: "stopped" });
+  }
+}
+
+// Listen for the alarm
 chrome.alarms.onAlarm.addListener((alarm) => {
-  if (alarm.name === "visitPage") {
-    visitRandomPage();
+  if (alarm.name === ALARM_NAME) {
+    executeVisit();
   }
 });
 
-// Clear alarms when browser starts if not running
-chrome.runtime.onStartup.addListener(() => {
-  chrome.storage.local.get("isRunning", (data) => {
-    if (!data.isRunning) chrome.alarms.clearAll();
-  });
-});
+async function scheduleNextVisit() {
+  try {
+    const { status, urls } = await chrome.storage.local.get(["status", "urls"]);
+
+    if (status !== "running" || !urls || urls.length === 0) {
+      console.log("Not running or no URLs, stopping.");
+      stopCycle(null);
+      return null;
+    }
+
+    // Pick a random URL
+    const nextVisitUrl = urls[Math.floor(Math.random() * urls.length)];
+
+    // Calculate random time: 1 to 3 minutes
+    const minTime = 1;
+    const maxTime = 3;
+    const randomDelayInMinutes = Math.random() * (maxTime - minTime) + minTime;
+    const nextVisitTime = Date.now() + randomDelayInMinutes * 60000;
+
+    // Create the alarm
+    chrome.alarms.create(ALARM_NAME, { delayInMinutes: randomDelayInMinutes });
+
+    // Save state
+    await chrome.storage.local.set({ nextVisitTime, nextVisitUrl });
+
+    // Send status update to popup if it's open
+    updatePopupStatus("running", nextVisitTime, nextVisitUrl);
+
+    console.log(
+      `Scheduled visit to ${nextVisitUrl} in ${randomDelayInMinutes.toFixed(
+        2
+      )} minutes.`
+    );
+    return { nextVisitTime, nextVisitUrl };
+  } catch (error) {
+    console.error("Error scheduling next visit:", error);
+    return null;
+  }
+}
+
+async function executeVisit() {
+  try {
+    const { nextVisitUrl, status } = await chrome.storage.local.get([
+      "nextVisitUrl",
+      "status",
+    ]);
+
+    if (status !== "running" || !nextVisitUrl) {
+      console.log("Alarm fired but not running or no URL.");
+      await scheduleNextVisit(); // Reschedule
+      return;
+    }
+
+    console.log(`Executing visit to: ${nextVisitUrl}`);
+
+    // Create the tab (in the background)
+    chrome.tabs.create({ url: nextVisitUrl, active: false }, (tab) => {
+      // After tab is created, inject the content script
+      chrome.scripting.executeScript(
+        {
+          target: { tabId: tab.id },
+          files: ["content.js"],
+        },
+        () => {
+          if (chrome.runtime.lastError) {
+            console.error(
+              "Error injecting script:",
+              chrome.runtime.lastError.message
+            );
+          } else {
+            console.log("Injected content script.");
+          }
+        }
+      );
+    });
+
+    // Schedule the *next* visit to continue the loop
+    await scheduleNextVisit();
+  } catch (error) {
+    console.error("Error executing visit:", error);
+    // Reschedule even if there was an error
+    await scheduleNextVisit();
+  }
+}
+
+// Function to send status updates to the popup
+function updatePopupStatus(status, nextVisitTime, nextVisitUrl) {
+  chrome.runtime
+    .sendMessage({
+      command: "updateStatus",
+      status: status,
+      nextVisitTime: nextVisitTime,
+      nextVisitUrl: nextVisitUrl,
+    })
+    .catch((err) => {
+      // Suppress "Receiving end does not exist" error (popup is just closed)
+      if (err.message.includes("Receiving end does not exist")) {
+        // This is expected if the popup isn't open
+      } else {
+        console.error("Error sending message to popup:", err);
+      }
+    });
+}

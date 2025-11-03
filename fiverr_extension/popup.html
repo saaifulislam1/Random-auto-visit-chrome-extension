@@ -1,52 +1,182 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
   <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Random URL Visitor</title>
     <style>
+      :root {
+        --bg-color: #f4f7f6;
+        --text-color: #333;
+        --primary-color: #007aff;
+        --secondary-color: #e5e5ea;
+        --danger-color: #ff3b30;
+        --success-color: #34c759;
+        --border-radius: 12px;
+        --font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI",
+          Roboto, "Helvetica Neue", Arial, sans-serif;
+      }
+
       body {
-        width: 350px;
-        padding: 15px;
-        font-family: Arial, sans-serif;
+        font-family: var(--font-family);
+        background-color: var(--bg-color);
+        color: var(--text-color);
+        width: 320px;
+        padding: 16px;
+        margin: 0;
+        font-size: 14px;
+        line-height: 1.5;
       }
+
+      h1 {
+        font-size: 18px;
+        font-weight: 600;
+        margin: 0 0 12px;
+        text-align: center;
+      }
+
       textarea {
-        width: 95%;
-        height: 150px;
-        margin-bottom: 10px;
+        width: 100%;
+        height: 120px;
+        border: 1px solid var(--secondary-color);
+        border-radius: var(--border-radius);
+        padding: 10px;
+        font-family: var(--font-family);
+        font-size: 13px;
+        box-sizing: border-box; /* Important for 100% width */
+        resize: none;
+        margin-bottom: 12px;
       }
+
+      textarea:focus {
+        outline: none;
+        border-color: var(--primary-color);
+        box-shadow: 0 0 0 2px rgba(0, 122, 255, 0.2);
+      }
+
+      .button-group {
+        display: flex;
+        gap: 10px;
+        margin-bottom: 16px;
+      }
+
       button {
-        padding: 8px 12px;
-        margin-right: 5px;
+        flex-grow: 1;
+        padding: 10px;
+        border: none;
+        border-radius: var(--border-radius);
+        font-size: 14px;
+        font-weight: 500;
+        cursor: pointer;
+        transition: all 0.2s ease;
       }
+
+      button:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+      }
+
+      #saveButton {
+        background-color: var(--primary-color);
+        color: white;
+      }
+
+      #saveButton:hover:not(:disabled) {
+        background-color: #0056b3;
+      }
+
       #startButton {
-        background-color: #4caf50;
+        background-color: var(--success-color);
         color: white;
-        border: none;
       }
+
       #stopButton {
-        background-color: #f44336;
+        background-color: var(--danger-color);
         color: white;
-        border: none;
       }
-      #status {
-        margin-top: 15px;
-        font-weight: bold;
+
+      #status-box {
+        background-color: #ffffff;
+        border: 1px solid var(--secondary-color);
+        border-radius: var(--border-radius);
+        padding: 12px;
+      }
+
+      #status-box h2 {
+        font-size: 14px;
+        font-weight: 600;
+        margin: 0 0 10px;
+        border-bottom: 1px solid var(--secondary-color);
+        padding-bottom: 8px;
+      }
+
+      .status-item {
+        font-size: 13px;
+        margin-bottom: 8px;
+      }
+
+      .status-item:last-child {
+        margin-bottom: 0;
+      }
+
+      .status-item strong {
+        font-weight: 500;
+        display: inline-block;
+        width: 90px;
+      }
+
+      #statusValue {
+        font-weight: 700;
+      }
+
+      #statusValue.running {
+        color: var(--success-color);
+      }
+
+      #statusValue.stopped {
+        color: var(--danger-color);
+      }
+
+      #nextUrlValue {
+        word-break: break-all;
+        white-space: pre-wrap;
       }
     </style>
   </head>
   <body>
-    <h3>Activity Manager</h3>
-    <p>Paste URLs (separated by new line, comma, or space):</p>
+    <h1>URL Auto-Visitor</h1>
 
     <textarea
       id="urlList"
-      placeholder="https://www.fiverr.com/my-gig
-https://www.fiverr.com/another-gig,
-https://www.fiverr.com/inbox"
+      placeholder="Paste your URLs here, one per line.
+Example:
+https://www.google.com
+https://www.bing.com"
     ></textarea>
 
-    <button id="startButton">Start</button>
-    <button id="stopButton">Stop</button>
+    <div class="button-group">
+      <button id="saveButton">Save URLs</button>
+    </div>
+    <div class="button-group">
+      <button id="startButton">Start</button>
+      <button id="stopButton">Stop</button>
+    </div>
 
-    <p id="status">Status: Stopped</p>
+    <div id="status-box">
+      <h2>Current Status</h2>
+      <div class="status-item">
+        <strong>Status:</strong>
+        <span id="statusValue" class="stopped">Stopped</span>
+      </div>
+      <div class="status-item">
+        <strong>Next Visit:</strong>
+        <span id="nextVisitTimeValue">N/A</span>
+      </div>
+      <div class="status-item">
+        <strong>Next URL:</strong>
+        <span id="nextUrlValue">N/A</span>
+      </div>
+    </div>
 
     <script src="popup.js"></script>
   </body>

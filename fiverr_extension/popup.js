@@ -1,56 +1,138 @@
-function updateStatus(message, color) {
-  const statusEl = document.getElementById("status");
-  statusEl.textContent = `Status: ${message}`;
-  statusEl.style.color = color;
-}
+// This script contains the logic for popup.html
 
-// When popup opens, check the current status
 document.addEventListener("DOMContentLoaded", () => {
-  chrome.storage.local.get(["isRunning", "nextVisit"], (data) => {
-    if (data.isRunning) {
-      const nextVisitTime = data.nextVisit ? new Date(data.nextVisit) : null;
-      if (nextVisitTime && nextVisitTime > Date.now()) {
-        const minutesLeft = Math.round((nextVisitTime - Date.now()) / 60000);
-        updateStatus(`Running. Next visit in ~${minutesLeft} min.`, "green");
+  const urlList = document.getElementById("urlList");
+  const saveButton = document.getElementById("saveButton");
+  const startButton = document.getElementById("startButton");
+  const stopButton = document.getElementById("stopButton");
+  const statusValue = document.getElementById("statusValue");
+  const nextVisitTimeValue = document.getElementById("nextVisitTimeValue");
+  const nextUrlValue = document.getElementById("nextUrlValue");
+
+  // Load saved URLs and status when popup opens
+  function loadState() {
+    // Get saved URLs
+    chrome.storage.local.get(["urls"], (result) => {
+      if (result.urls && Array.isArray(result.urls)) {
+        urlList.value = result.urls.join("\n");
+      }
+    });
+
+    // Get saved status
+    chrome.storage.local.get(
+      ["status", "nextVisitTime", "nextVisitUrl"],
+      (result) => {
+        updateStatusUI(
+          result.status || "stopped",
+          result.nextVisitTime,
+          result.nextVisitUrl
+        );
+      }
+    );
+  }
+
+  // Update the UI based on status
+  function updateStatusUI(status, nextVisitTime, nextVisitUrl) {
+    if (status === "running") {
+      statusValue.textContent = "Running";
+      statusValue.className = "running";
+      startButton.disabled = true;
+      stopButton.disabled = false;
+
+      if (nextVisitTime && nextVisitUrl) {
+        const visitTime = new Date(nextVisitTime);
+        nextVisitTimeValue.textContent = visitTime.toLocaleTimeString();
+        nextUrlValue.textContent = nextVisitUrl;
       } else {
-        updateStatus("Running. Scheduling next visit...", "green");
+        nextVisitTimeValue.textContent = "Scheduling...";
+        nextUrlValue.textContent = "Scheduling...";
       }
     } else {
-      updateStatus("Stopped.", "red");
+      statusValue.textContent = "Stopped";
+      statusValue.className = "stopped";
+      startButton.disabled = false;
+      stopButton.disabled = true;
+      nextVisitTimeValue.textContent = "N/A";
+      nextUrlValue.textContent = "N/A";
     }
-    // Also load saved URLs
-    chrome.storage.local.get("urls", (data) => {
-      if (data.urls) {
-        document.getElementById("urlList").value = data.urls.join("\n");
+  }
+
+  // Save button click
+  saveButton.addEventListener("click", () => {
+    const urls = urlList.value
+      .split("\n")
+      .map((url) => url.trim())
+      .filter(
+        (url) =>
+          url.length > 0 &&
+          (url.startsWith("http://") || url.startsWith("https://"))
+      );
+
+    if (urls.length === 0) {
+      // Using a custom alert/message would be better, but for simplicity:
+      urlList.style.borderColor = "red";
+      urlList.placeholder =
+        "Please enter at least one valid URL starting with http:// or https://";
+      return;
+    }
+
+    urlList.style.borderColor = ""; // Reset border
+    chrome.storage.local.set({ urls: urls }, () => {
+      console.log("URLs saved");
+      saveButton.textContent = "Saved!";
+      setTimeout(() => {
+        saveButton.textContent = "Save URLs";
+      }, 1500);
+    });
+  });
+
+  // Start button click
+  startButton.addEventListener("click", () => {
+    // Ensure URLs are saved before starting
+    saveButton.click();
+
+    // Check if there are URLs saved
+    chrome.storage.local.get(["urls"], (result) => {
+      if (!result.urls || result.urls.length === 0) {
+        urlList.style.borderColor = "red";
+        urlList.placeholder = "Please save some valid URLs before starting.";
+        return;
+      }
+      // Send message to background script to start
+      chrome.runtime.sendMessage({ command: "start" }, (response) => {
+        if (response && response.status === "running") {
+          updateStatusUI(
+            response.status,
+            response.nextVisitTime,
+            response.nextVisitUrl
+          );
+        }
+      });
+    });
+  });
+
+  // Stop button click
+  stopButton.addEventListener("click", () => {
+    // Send message to background script to stop
+    chrome.runtime.sendMessage({ command: "stop" }, (response) => {
+      if (response && response.status === "stopped") {
+        updateStatusUI(response.status, null, null);
       }
     });
   });
-});
 
-document.getElementById("startButton").addEventListener("click", () => {
-  const urlsText = document.getElementById("urlList").value;
-
-  // This regex splits by commas, spaces, or newlines
-  const urls = urlsText
-    .split(/[\s,;\n]+/) // Splits by space, comma, semicolon, or newline
-    .map((url) => url.trim()) // Remove any extra whitespace
-    .filter((url) => url.startsWith("http")); // Only keep valid-looking URLs
-
-  if (urls.length === 0) {
-    updateStatus("No valid URLs found. (Must start with http)", "red");
-    return;
-  }
-
-  // Save the URLs and tell the background script to start
-  chrome.storage.local.set({ urls: urls, isRunning: true }, () => {
-    chrome.runtime.sendMessage({ command: "start" });
-    updateStatus("Started! First visit scheduled.", "green");
+  // Listen for status updates from background script
+  // This helps if the popup is open when an alarm fires
+  chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+    if (message.command === "updateStatus") {
+      updateStatusUI(
+        message.status,
+        message.nextVisitTime,
+        message.nextVisitUrl
+      );
+    }
   });
-});
 
-document.getElementById("stopButton").addEventListener("click", () => {
-  chrome.storage.local.set({ isRunning: false }, () => {
-    chrome.runtime.sendMessage({ command: "stop" });
-    updateStatus("Stopped.", "red");
-  });
+  // Load initial state
+  loadState();
 });
